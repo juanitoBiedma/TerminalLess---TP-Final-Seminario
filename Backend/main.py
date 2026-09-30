@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 import auth
+import catalogo
 from database import Base, engine
 
 
@@ -15,6 +16,7 @@ async def ciclo_de_vida(app: FastAPI):
 
 app = FastAPI(title="TerminalLess Backend", lifespan=ciclo_de_vida)
 app.include_router(auth.router)
+app.include_router(catalogo.router)
 
 
 @app.get("/health")

@@ -4,6 +4,7 @@ Tomados del prototipo de la pantalla principal (Figura 4.5 de la tesis, docs/Dis
 principal.png) para que todas las pantallas compartan el mismo aspecto.
 """
 import tkinter as tk
+from tkinter import ttk
 
 # Colores
 FONDO = "#0A1422"
@@ -12,11 +13,13 @@ BORDE = "#1F3149"
 CAMPO = "#0B1626"
 TEXTO = "#E6EDF5"
 TEXTO_SECUNDARIO = "#8FA3BF"
+TEXTO_DESHABILITADO = "#44556D"
 TITULO_SECCION = "#4DA3FF"
 ACENTO = "#1F6FD1"
 ACENTO_HOVER = "#2A7FE6"
 SECUNDARIO = "#1A2A40"
 SECUNDARIO_HOVER = "#243852"
+SELECCIONADO = "#13294A"
 OK = "#2FBF5B"
 ERROR = "#E5484D"
 
@@ -30,6 +33,37 @@ FUENTE_TITULO_SECCION = (FUENTE, 10, "bold")
 FUENTE_LOGO = (FUENTE, 22, "bold")
 FUENTE_LOGO_CHICO = (FUENTE, 16, "bold")
 FUENTE_CONSOLA = ("Consolas", 10)
+
+
+def configurar_ttk(raiz):
+    """Aplica la paleta a los widgets ttk (los desplegables no se pueden colorear con tk)."""
+    estilo = ttk.Style(raiz)
+    estilo.theme_use("clam")
+    estilo.configure(
+        "TCombobox", fieldbackground=CAMPO, background=SECUNDARIO, foreground=TEXTO,
+        arrowcolor=TEXTO, bordercolor=BORDE, lightcolor=CAMPO, darkcolor=CAMPO, padding=6,
+    )
+    estilo.map(
+        "TCombobox",
+        fieldbackground=[("readonly", CAMPO), ("disabled", PANEL)],
+        foreground=[("disabled", TEXTO_DESHABILITADO), ("readonly", TEXTO)],
+        selectbackground=[("readonly", CAMPO)],
+        selectforeground=[("readonly", TEXTO)],
+        bordercolor=[("focus", ACENTO)],
+        arrowcolor=[("disabled", TEXTO_DESHABILITADO)],
+        background=[("active", SECUNDARIO_HOVER)],
+    )
+    # Lista que se despliega al abrir el combo
+    raiz.option_add("*TCombobox*Listbox.background", CAMPO)
+    raiz.option_add("*TCombobox*Listbox.foreground", TEXTO)
+    raiz.option_add("*TCombobox*Listbox.selectBackground", ACENTO)
+    raiz.option_add("*TCombobox*Listbox.selectForeground", TEXTO)
+    raiz.option_add("*TCombobox*Listbox.font", FUENTE_NORMAL)
+
+
+def desplegable(padre):
+    """Combo de solo selección (el operador elige, nunca escribe)."""
+    return ttk.Combobox(padre, state="disabled", font=FUENTE_NORMAL)
 
 
 def logo(padre, fuente=FUENTE_LOGO):

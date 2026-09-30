@@ -82,6 +82,11 @@ def login(usuario, contrasena):
     return respuesta["operador"]
 
 
+def catalogo():
+    """Fabricantes, tipos de dispositivo y módulos compatibles (requiere sesión iniciada)."""
+    return _pedir("GET", "/catalogo")
+
+
 def logout():
     """Cierra la sesión en el backend. El token local se descarta aunque el backend no responda."""
     global _token

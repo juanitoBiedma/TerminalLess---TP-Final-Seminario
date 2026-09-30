@@ -19,3 +19,26 @@ class OperadorPublico(BaseModel):
 class LoginResponse(BaseModel):
     token: str
     operador: OperadorPublico
+
+
+class ModuloCatalogo(BaseModel):
+    id: str
+    nombre: str
+
+
+class TipoCatalogo(BaseModel):
+    id: str
+    nombre: str
+    sistema_operativo: str
+    modulos: list[str]  # ids de los módulos compatibles con este tipo
+
+
+class FabricanteCatalogo(BaseModel):
+    id: str
+    nombre: str
+    tipos: list[TipoCatalogo]
+
+
+class Catalogo(BaseModel):
+    modulos: list[ModuloCatalogo]  # todos los módulos, en el orden de la grilla
+    fabricantes: list[FabricanteCatalogo]
