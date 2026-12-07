@@ -1,0 +1,8 @@
+[Unit]
+Description=TerminalLess - renovación del certificado HTTPS del backend (si vence en menos de 60 días)
+After=terminalless-backend.service
+
+[Service]
+Type=oneshot
+# Corre como root para poder reiniciar el backend; el certificado lo genera el usuario terminalless
+ExecStart=/opt/terminalless/renovar_certificado.sh

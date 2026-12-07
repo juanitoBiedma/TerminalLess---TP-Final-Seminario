@@ -220,3 +220,6 @@ __marimo__/
 #Insumos
 docs/
 CLAUDE.md
+# Certificados de HTTPS: dependen de cada instalación y las claves privadas nunca se versionan
+Backend/certificado/
+Frontend/certificado/

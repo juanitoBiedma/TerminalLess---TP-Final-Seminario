@@ -1,0 +1,3 @@
+# Dependencias de la aplicación de escritorio (estación del operador).
+# Tkinter y urllib vienen con Python; websockets es para recibir los resultados en tiempo real.
+websockets==17.1

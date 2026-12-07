@@ -1,0 +1,12 @@
+[Unit]
+Description=TerminalLess - respaldo diario de la base y de la configuración
+
+[Timer]
+# De madrugada, antes de la revisión del certificado (04:00)
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=15min
+# Si el servidor estaba apagado a esa hora, se respalda al arrancar
+Persistent=true
+
+[Install]
+WantedBy=timers.target

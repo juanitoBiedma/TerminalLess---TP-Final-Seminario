@@ -1,0 +1,8 @@
+[Unit]
+Description=TerminalLess - respaldo de la base y de la configuración (conserva los últimos 14)
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/terminalless/respaldar.sh

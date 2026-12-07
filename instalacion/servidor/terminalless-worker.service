@@ -1,0 +1,20 @@
+[Unit]
+Description=TerminalLess - worker de Celery (ejecuta los diagnósticos por SSH)
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+Requires=postgresql.service redis-server.service
+
+[Service]
+User=terminalless
+Group=terminalless
+WorkingDirectory=/opt/terminalless/Backend
+# En Linux el pool por procesos (prefork) es el normal; 4 diagnósticos a la vez, como en desarrollo
+ExecStart=/opt/terminalless/venv/bin/celery -A celery_app worker --loglevel=info --concurrency=4
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

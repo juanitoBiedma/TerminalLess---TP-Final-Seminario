@@ -1,7 +1,9 @@
 import tkinter as tk
 
+import actualizacion
 import cliente_api
 import estilos
+from version import VERSION
 
 
 class PantallaLogin(tk.Frame):
@@ -19,7 +21,9 @@ class PantallaLogin(tk.Frame):
         estilos.logo(centro).pack(pady=(0, 4))
         tk.Label(centro, text="Herramienta de diagnóstico para dispositivos de red",
                  bg=estilos.FONDO, fg=estilos.TEXTO_SECUNDARIO,
-                 font=estilos.FUENTE_NORMAL).pack(pady=(0, 20))
+                 font=estilos.FUENTE_NORMAL).pack(pady=(0, 2))
+        tk.Label(centro, text=f"Versión {VERSION}", bg=estilos.FONDO, fg=estilos.TEXTO_SECUNDARIO,
+                 font=estilos.FUENTE_CHICA).pack(pady=(0, 18))
 
         caja = estilos.panel(centro)
         caja.pack(fill="x")
@@ -60,13 +64,19 @@ class PantallaLogin(tk.Frame):
     def ingresar(self, _evento=None):
         usuario = self.var_usuario.get().strip()
         contrasena = self.var_contrasena.get()
-        if not usuario or not contrasena:
-            self.var_mensaje.set("Completá usuario y contraseña")
+        # La contraseña puede quedar vacía: así entra el administrador inicial la primera vez
+        if not usuario:
+            self.var_mensaje.set("Completá el usuario")
             return
 
         self.var_mensaje.set("")
         self.boton_ingresar.config(state="disabled", text="INGRESANDO...")
         self.update_idletasks()
+
+        # Si mientras la aplicación estaba abierta se actualizó el servidor, primero se pone al día
+        if actualizacion.actualizar_si_hace_falta(self, self.var_mensaje.set):
+            self.winfo_toplevel().destroy()
+            return
 
         try:
             operador = cliente_api.login(usuario, contrasena)
@@ -77,7 +87,31 @@ class PantallaLogin(tk.Frame):
         except cliente_api.ErrorApi as error:
             self.var_mensaje.set(str(error))
         else:
-            self.al_ingresar(operador)
-            return
+            if operador.get("debe_cambiar_clave"):
+                operador = self._definir_contrasena(contrasena)
+            if operador is not None:
+                self.al_ingresar(operador)
+                return
 
         self.boton_ingresar.config(state="normal", text="INGRESAR")
+
+    def _definir_contrasena(self, actual):
+        """Primer ingreso sin contraseña (o con una que hay que cambiar): hasta que no defina una
+        nueva, no entra. Si cancela, se cierra la sesión y se le vuelve a pedir la próxima vez."""
+        mensaje = ("Es tu primer ingreso: antes de usar TerminalLess tenés que definir tu contraseña "
+                   "(8 caracteres o más). Hasta que lo hagas no vas a poder entrar.")
+        while True:
+            nueva = estilos.pedir_contrasena_nueva(self, "Definir contraseña", mensaje)
+            if nueva is None:
+                break
+            try:
+                return cliente_api.cambiar_clave(actual, nueva)
+            except cliente_api.ErrorApi as error:
+                mensaje = f"No se pudo guardar: {error}"
+        try:
+            cliente_api.logout()
+        except cliente_api.ErrorApi:
+            pass
+        self.var_contrasena.set("")
+        self.var_mensaje.set("Tenés que definir una contraseña para entrar. Volvé a ingresar cuando quieras.")
+        return None

@@ -1,0 +1,12 @@
+[Unit]
+Description=TerminalLess - revisa todos los días si hay que renovar el certificado HTTPS del backend
+
+[Timer]
+# De madrugada, cuando no hay operadores: si renueva, el backend se reinicia unos segundos
+OnCalendar=*-*-* 04:00:00
+RandomizedDelaySec=30min
+# Si el servidor estaba apagado a esa hora, lo revisa al arrancar
+Persistent=true
+
+[Install]
+WantedBy=timers.target

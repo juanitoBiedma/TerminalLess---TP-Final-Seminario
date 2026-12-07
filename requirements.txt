@@ -11,7 +11,10 @@ click-didyoumean==0.3.1
 click-plugins==1.1.1.2
 click-repl==0.4.0
 cryptography==50.0.1
+defusedxml==0.7.1
 fastapi==0.141.1
+fonttools==4.66.1
+fpdf2==2.8.9
 h11==0.16.0
 httptools==0.8.0
 idna==3.20
@@ -22,7 +25,8 @@ mdurl==0.1.2
 netmiko==4.8.0
 ntc_templates==9.3.0
 packaging==26.3
-paramiko==5.0.0
+paramiko==4.0.0
+pillow==12.3.0
 prompt_toolkit==3.0.53
 psycopg2-binary==2.9.13
 pycparser==3.0

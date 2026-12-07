@@ -1,0 +1,20 @@
+[Unit]
+Description=TerminalLess - backend (FastAPI con HTTPS, puerto 8000)
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+Requires=postgresql.service redis-server.service
+
+[Service]
+User=terminalless
+Group=terminalless
+WorkingDirectory=/opt/terminalless/Backend
+ExecStart=/opt/terminalless/venv/bin/python iniciar.py --host 0.0.0.0
+Restart=on-failure
+RestartSec=5
+# El backend no necesita escribir fuera de su carpeta
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Chequeo completo del servidor de TerminalLess (2026-11-23). Lo instala el kit en /usr/local/bin:
+#
+#     sudo terminalless-chequeo
+#
+# Revisa servicios, backend, worker, Redis, base de datos, certificados, temporizadores, respaldos,
+# disco, hora, firewall y la aplicación que se reparte a las estaciones. Cada punto sale como OK,
+# AVISO (funciona, pero conviene mirarlo) o FALLA (algo no anda), con qué hacer. Termina con código 1
+# si hubo alguna FALLA. No muestra contraseñas.
+set -uo pipefail
+
+DESTINO=/opt/terminalless
+BACKEND="$DESTINO/Backend"
+RESPALDOS=/var/backups/terminalless
+ok=0; avisos=0; fallas=0
+
+verde() { printf '\033[32m%s\033[0m' "$*"; }
+amarillo() { printf '\033[33m%s\033[0m' "$*"; }
+rojo() { printf '\033[31m%s\033[0m' "$*"; }
+OK() { ok=$((ok + 1)); printf ' [%s]  %s\n' "$(verde ' OK  ')" "$1"; }
+AVISO() { avisos=$((avisos + 1)); printf ' [%s]  %s\n' "$(amarillo AVISO)" "$1"; [[ -n "${2:-}" ]] && printf '           → %s\n' "$2"; }
+FALLA() { fallas=$((fallas + 1)); printf ' [%s]  %s\n' "$(rojo FALLA)" "$1"; [[ -n "${2:-}" ]] && printf '           → %s\n' "$2"; }
+como_terminalless() { (cd "$BACKEND" && runuser -u terminalless -- "$DESTINO/venv/bin/python" "$@"); }
+
+[[ $EUID -eq 0 ]] || { echo "Correlo con sudo:  sudo terminalless-chequeo"; exit 2; }
+[[ -d "$BACKEND" ]] || { echo "No hay una instalación de TerminalLess en $DESTINO."; exit 2; }
+
+echo "TerminalLess $(cat "$BACKEND/VERSION" 2>/dev/null || echo '(versión desconocida)') en $(hostname), $(date '+%d/%m/%Y %H:%M')"
+echo
+
+echo "Servicios"
+for servicio in terminalless-backend terminalless-worker postgresql redis-server; do
+    if systemctl is-active --quiet "$servicio"; then
+        OK "$servicio activo"
+    else
+        FALLA "$servicio no está activo" "sudo systemctl restart $servicio  y mirar  journalctl -u $servicio -n 50"
+    fi
+done
+
+echo "Backend y cola de diagnósticos"
+if salud=$(curl -fsS --max-time 5 --cacert "$BACKEND/certificado/ca.crt" https://127.0.0.1:8000/health 2>/dev/null); then
+    OK "el backend responde por HTTPS: $salud"
+else
+    FALLA "el backend no responde en https://127.0.0.1:8000/health" "journalctl -u terminalless-backend -n 50"
+fi
+motivo=$(como_terminalless -c "import celery_app; print(celery_app.motivo_sin_worker(3) or '')" 2>/dev/null)
+if [[ $? -ne 0 ]]; then
+    FALLA "no se pudo consultar la cola de diagnósticos" "journalctl -u terminalless-worker -n 50"
+elif [[ -z "$motivo" ]]; then
+    OK "el worker responde (los diagnósticos se pueden ejecutar)"
+else
+    FALLA "$motivo" "sudo systemctl restart terminalless-worker redis-server"
+fi
+clave_redis=$(sed -n 's|^REDIS_URL=redis://:\([^@]*\)@.*|\1|p' "$BACKEND/.env" 2>/dev/null)
+if [[ "$(REDISCLI_AUTH="$clave_redis" redis-cli -h 127.0.0.1 ping 2>/dev/null)" == "PONG" ]]; then
+    OK "Redis responde (solo dentro del servidor)"
+else
+    FALLA "Redis no responde" "sudo systemctl restart redis-server"
+fi
+
+echo "Base de datos"
+usuarios=$(runuser -u postgres -- psql -tAc "SELECT count(*) FROM operadores WHERE NOT eliminado" terminalless 2>/dev/null)
+if [[ "$usuarios" =~ ^[0-9]+$ ]]; then
+    OK "PostgreSQL responde; usuarios vigentes: $usuarios"
+    pendientes=$(runuser -u postgres -- psql -tAc "SELECT string_agg(usuario, ', ') FROM operadores WHERE debe_cambiar_clave AND activo" terminalless 2>/dev/null)
+    [[ -n "$pendientes" ]] && AVISO "usuarios que todavía no definieron su contraseña: $pendientes" \
+        "ingresar con ese usuario (contraseña vacía) y definirla cuanto antes"
+else
+    FALLA "no se pudo consultar la base terminalless" "sudo systemctl restart postgresql  y mirar  journalctl -u postgresql -n 50"
+fi
+
+echo "Certificados"
+dias_restantes() {
+    local fin
+    fin=$(openssl x509 -in "$1" -noout -enddate 2>/dev/null | cut -d= -f2) || return 1
+    echo $(( ($(date -d "$fin" +%s) - $(date +%s)) / 86400 ))
+}
+if dias=$(dias_restantes "$BACKEND/certificado/servidor.crt"); then
+    if (( dias < 0 )); then
+        FALLA "el certificado del backend venció" "sudo systemctl start terminalless-certificado  (lo renueva)"
+    elif (( dias < 30 )); then
+        AVISO "el certificado del backend vence en $dias días y todavía no se renovó" "journalctl -u terminalless-certificado"
+    else
+        OK "certificado del backend vigente ($dias días; se renueva solo 60 días antes)"
+    fi
+else
+    FALLA "no se encontró el certificado del backend" "volver a correr el instalador del servidor"
+fi
+if dias=$(dias_restantes "$BACKEND/certificado/ca.crt"); then
+    if (( dias < 365 )); then
+        AVISO "la autoridad certificante vence en $dias días" "crear una nueva y llevar su ca.crt a cada estación (ver LEEME.md)"
+    else
+        OK "autoridad certificante vigente ($((dias / 365)) años)"
+    fi
+fi
+
+echo "Tareas automáticas"
+for temporizador in terminalless-certificado terminalless-respaldo; do
+    if systemctl is-active --quiet "$temporizador.timer"; then
+        OK "$temporizador.timer activo"
+    else
+        AVISO "$temporizador.timer no está activo" "sudo systemctl enable --now $temporizador.timer"
+    fi
+done
+ultimo=$(find "$RESPALDOS" -maxdepth 1 -name 'terminalless-*.dump' -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+if [[ -z "$ultimo" ]]; then
+    AVISO "todavía no hay respaldos de la base" "sudo systemctl start terminalless-respaldo"
+else
+    horas=$(( ($(date +%s) - $(stat -c %Y "$ultimo")) / 3600 ))
+    cantidad=$(find "$RESPALDOS" -maxdepth 1 -name 'terminalless-*.dump' | wc -l)
+    if (( horas > 48 )); then
+        AVISO "el último respaldo tiene $horas horas: $(basename "$ultimo")" "journalctl -u terminalless-respaldo"
+    else
+        OK "último respaldo hace $horas h ($(basename "$ultimo"), $cantidad guardados en $RESPALDOS)"
+    fi
+fi
+
+echo "Sistema"
+libre=$(df --output=pcent / | tail -1 | tr -dc '0-9')
+libre=$((100 - libre))
+if (( libre < 5 )); then
+    FALLA "queda $libre % de disco libre" "liberar espacio (registros viejos: sudo journalctl --vacuum-time=30d)"
+elif (( libre < 15 )); then
+    AVISO "queda $libre % de disco libre" "liberar espacio antes de que se llene"
+else
+    OK "disco: $libre % libre"
+fi
+if [[ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" == "yes" ]]; then
+    OK "hora sincronizada (los certificados dependen de la hora)"
+else
+    AVISO "la hora no está sincronizada" "sudo timedatectl set-ntp true"
+fi
+if ufw status 2>/dev/null | grep -q "Status: active"; then
+    if ufw status 2>/dev/null | grep -qE '^8000/tcp +ALLOW'; then
+        OK "firewall activo, puerto 8000 abierto para las estaciones"
+    else
+        FALLA "el firewall no deja pasar el puerto 8000" "sudo ufw allow 8000/tcp"
+    fi
+else
+    AVISO "el firewall (ufw) está desactivado" "sudo ufw enable  (deja SSH y el 8000)"
+fi
+
+echo "Aplicación para las estaciones"
+if [[ -f "$DESTINO/Frontend/VERSION" ]]; then
+    if [[ "$(cat "$DESTINO/Frontend/VERSION")" == "$(cat "$BACKEND/VERSION" 2>/dev/null)" ]]; then
+        OK "se reparte la versión $(cat "$DESTINO/Frontend/VERSION") (las estaciones se actualizan solas)"
+    else
+        AVISO "la aplicación que se reparte ($(cat "$DESTINO/Frontend/VERSION")) no es la versión del servidor" \
+            "actualizar el servidor con un paquete completo"
+    fi
+else
+    AVISO "el servidor no tiene la aplicación para repartir" "actualizar el servidor con el paquete 1.1.0 o posterior"
+fi
+
+echo
+printf 'Resultado: %s OK, %s avisos, %s fallas\n' "$ok" "$avisos" "$fallas"
+(( fallas == 0 ))
